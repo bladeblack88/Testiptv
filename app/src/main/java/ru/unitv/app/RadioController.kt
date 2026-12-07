@@ -34,7 +34,7 @@ class RadioController(private val client: OkHttpClient) {
         var lastError: Exception? = null
         for (host in API_MIRRORS) {
             try {
-                val url = "$host/json/stations/search?limit=500&hidebroken=true&order=clickcount&reverse=true"
+                val url = "$host/json/stations/search?language=Russian&limit=500&hidebroken=true&order=clickcount&reverse=true"
                 val request = Request.Builder()
                     .url(url)
                     .header("User-Agent", USER_AGENT)
@@ -63,7 +63,7 @@ class RadioController(private val client: OkHttpClient) {
             val stream = item.optString("url_resolved").ifBlank { item.optString("url") }.trim()
             if (name.isBlank() || id.isBlank() ||
                 !(stream.startsWith("https://") || stream.startsWith("http://"))) continue
-            val tags = item.optString("tags")
+            val stationLanguage = item.optString("language")\n            if (!stationLanguage.contains("russian", ignoreCase = true) && !stationLanguage.contains("рус", ignoreCase = true)) continue\n            val tags = item.optString("tags")
                 .split(",")
                 .map { it.trim() }
                 .filter { it.isNotBlank() }
@@ -76,7 +76,7 @@ class RadioController(private val client: OkHttpClient) {
                 logoUrl = item.optString("favicon").takeIf { it.startsWith("http") },
                 genre = tags.ifBlank { "Радио" },
                 country = item.optString("country"),
-                language = item.optString("language")
+                language = stationLanguage
             )
         }
         return result.values.toList()
