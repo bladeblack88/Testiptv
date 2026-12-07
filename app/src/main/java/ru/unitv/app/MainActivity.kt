@@ -1,0 +1,396 @@
+package ru.unitv.app
+
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.*
+import androidx.appcompat.app.AppCompatActivity
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.bumptech.glide.Glide
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import org.xmlpull.v1.XmlPullParser
+import android.util.Xml
+import java.io.StringReader
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.Executors
+
+private const val CATALOG_URL = "https://unisgpt.ru/tv/playlists.json"
+private const val FALLBACK_URL = "https://iptv-org.github.io/iptv/countries/ru.m3u"
+
+data class PlaylistSource(val title: String, val url: String)
+data class Channel(
+    val name: String,
+    val url: String,
+    val logo: String? = null,
+    val group: String = "Каналы",
+    val tvgId: String? = null
+)
+
+class MainActivity : AppCompatActivity() {
+    private val http = OkHttpClient()
+    private val io = Executors.newSingleThreadExecutor()
+    private lateinit var playerView: PlayerView
+    private lateinit var player: ExoPlayer
+    private lateinit var list: RecyclerView
+    private lateinit var status: TextView
+    private lateinit var adapter: ChannelAdapter
+    private lateinit var search: EditText
+    private lateinit var category: Spinner
+    private val channels = mutableListOf<Channel>()
+    private val epgNow = mutableMapOf<String, String>()
+    private var favoritesOnly = false
+    private var selectedGroup = "Все категории"
+    private val favorites by lazy { getSharedPreferences("unitv", MODE_PRIVATE) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
+        player = ExoPlayer.Builder(this).build()
+        buildUi()
+        loadCatalog()
+    }
+
+    private fun buildUi() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(0xFF090D16.toInt())
+            setPadding(18, 12, 18, 12)
+        }
+        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val title = TextView(this).apply {
+            text = "UniTV"
+            textSize = 26f
+            setTextColor(0xFFFFFFFF.toInt())
+            setPadding(8, 2, 8, 8)
+        }
+        status = TextView(this).apply {
+            text = "Загрузка каталога…"
+            textSize = 12f
+            setTextColor(0xFF9EABC2.toInt())
+            setPadding(8, 0, 8, 8)
+        }
+        playerView = PlayerView(this).apply {
+            player = this@MainActivity.player
+            useController = true
+            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+        }
+        left.addView(title)
+        left.addView(status)
+        left.addView(playerView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        val right = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(14, 0, 0, 0)
+        }
+        val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val all = Button(this).apply {
+            text = "Все"
+            isAllCaps = false
+            setOnClickListener { favoritesOnly = false; showChannels() }
+        }
+        val fav = Button(this).apply {
+            text = "★ Избранное"
+            isAllCaps = false
+            setOnClickListener { favoritesOnly = true; showChannels() }
+        }
+        val reload = Button(this).apply {
+            text = "↻"
+            isAllCaps = false
+            setOnClickListener { loadCatalog() }
+        }
+        actions.addView(all)
+        actions.addView(fav)
+        actions.addView(reload)
+        search = EditText(this).apply {
+            hint = "Поиск каналов"
+            singleLine = true
+            textSize = 14f
+            setTextColor(0xFFFFFFFF.toInt())
+            setHintTextColor(0xFF8794AA.toInt())
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = showChannels()
+                override fun afterTextChanged(s: android.text.Editable?) = Unit
+            })
+        }
+        category = Spinner(this)
+        list = RecyclerView(this).apply {
+            layoutManager = LinearLayoutManager(this@MainActivity)
+            setBackgroundColor(0xFF111827.toInt())
+        }
+        adapter = ChannelAdapter { channel -> play(channel) }
+        list.adapter = adapter
+        right.addView(actions)
+        right.addView(search)
+        right.addView(category)
+        right.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.65f))
+        root.addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        setContentView(root)
+    }
+
+    private fun loadCatalog() {
+        status.text = "Подключение к каталогу…"
+        io.execute {
+            try {
+                val json = get(CATALOG_URL)
+                val sources = parseCatalog(json)
+                val epgUrl = findEpgUrl(json)
+                if (sources.isEmpty()) error("В каталоге не найдены M3U-ссылки")
+                val loaded = mutableListOf<Channel>()
+                sources.forEach { source ->
+                    try { loaded += parseM3u(get(source.url)) } catch (_: Exception) { }
+                }
+                if (loaded.isEmpty()) error("Не удалось загрузить каналы из каталога")
+                val epg = epgUrl?.let { try { parseXmltv(get(it)) } catch (_: Exception) { emptyMap() } } ?: emptyMap()
+                runOnUiThread {
+                    channels.clear()
+                    channels.addAll(loaded.distinctBy { it.url })
+                    epgNow.clear()
+                    epgNow.putAll(epg)
+                    updateCategories()
+                    showChannels()
+                    status.text = "Каталог UniTV · ${channels.size} каналов · EPG: ${if (epg.isEmpty()) "нет данных" else "загружена"}"
+                }
+            } catch (e: Exception) {
+                try {
+                    val fallback = parseM3u(get(FALLBACK_URL))
+                    runOnUiThread {
+                        channels.clear()
+                        channels.addAll(fallback)
+                        updateCategories()
+                        showChannels()
+                        status.text = "Резервный каталог · ${channels.size} каналов"
+                    }
+                } catch (_: Exception) {
+                    runOnUiThread { status.text = "Ошибка каталога: ${e.message ?: "нет соединения"}" }
+                }
+            }
+        }
+    }
+
+    private fun get(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "UniTV/1.0 Android").build()
+        http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) error("HTTP ${response.code}")
+            return response.body?.string() ?: error("Пустой ответ")
+        }
+    }
+
+    private fun parseCatalog(json: String): List<PlaylistSource> {
+        val result = linkedMapOf<String, PlaylistSource>()
+        fun walk(value: Any?, label: String = "IPTV") {
+            when (value) {
+                is JSONObject -> {
+                    val title = value.optString("name", value.optString("title", value.optString("label", label)))
+                    listOf("url", "src", "playlist", "m3u", "link", "file").forEach { key ->
+                        val url = value.optString(key, "")
+                        if (url.startsWith("http") && (url.contains(".m3u", true) || url.contains("playlist", true))) {
+                            result[url] = PlaylistSource(title, url)
+                        }
+                    }
+                    val keys = value.keys()
+                    while (keys.hasNext()) {
+                        val child = value.opt(keys.next())
+                        if (child is JSONObject || child is JSONArray) walk(child, title)
+                    }
+                }
+                is JSONArray -> for (i in 0 until value.length()) walk(value.opt(i), label)
+                is String -> if (value.startsWith("http") && (value.contains(".m3u", true) || value.contains("playlist", true))) {
+                    result[value] = PlaylistSource(label, value)
+                }
+            }
+        }
+        val root = json.trim()
+        if (root.startsWith("{")) walk(JSONObject(root))
+        else if (root.startsWith("[")) walk(JSONArray(root))
+        return result.values.toList()
+    }
+
+    private fun findEpgUrl(json: String): String? {
+        fun walk(value: Any?): String? {
+            when (value) {
+                is JSONObject -> {
+                    val keys = value.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val child = value.opt(key)
+                        if ((key.contains("epg", true) || key.contains("xmltv", true)) && child is String && child.startsWith("http")) return child
+                        walk(child)?.let { return it }
+                    }
+                }
+                is JSONArray -> for (i in 0 until value.length()) walk(value.opt(i))?.let { return it }
+            }
+            return null
+        }
+        return try {
+            when {
+                json.trim().startsWith("{") -> walk(JSONObject(json))
+                json.trim().startsWith("[") -> walk(JSONArray(json))
+                else -> null
+            }
+        } catch (_: Exception) { null }
+    }
+
+    private fun parseM3u(text: String): List<Channel> {
+        val result = mutableListOf<Channel>()
+        var name = ""
+        var logo: String? = null
+        var group = "Каналы"
+        var tvgId: String? = null
+        for (raw in text.lineSequence()) {
+            val line = raw.trim()
+            if (line.startsWith("#EXTINF", true)) {
+                name = line.substringAfterLast(',').trim().ifBlank { "Без названия" }
+                logo = Regex("tvg-logo=\"([^\"]*)\"").find(line)?.groupValues?.get(1)
+                group = Regex("group-title=\"([^\"]*)\"").find(line)?.groupValues?.get(1) ?: "Каналы"
+                tvgId = Regex("tvg-id=\"([^\"]*)\"").find(line)?.groupValues?.get(1)
+            } else if (line.startsWith("http")) {
+                result += Channel(name.ifBlank { line.substringAfterLast('/').take(50) }, line, logo, group, tvgId)
+                name = ""
+                logo = null
+                group = "Каналы"
+                tvgId = null
+            }
+        }
+        return result
+    }
+
+    private fun parseXmltv(xml: String): Map<String, String> {
+        val result = mutableMapOf<String, String>()
+        val parser = Xml.newPullParser()
+        parser.setInput(StringReader(xml))
+        var event = parser.eventType
+        var channel = ""
+        var start = ""
+        var stop = ""
+        var title = ""
+        var inTitle = false
+        val now = System.currentTimeMillis()
+        val formatter = SimpleDateFormat("yyyyMMddHHmmss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        while (event != XmlPullParser.END_DOCUMENT) {
+            when (event) {
+                XmlPullParser.START_TAG -> when (parser.name) {
+                    "programme" -> {
+                        channel = parser.getAttributeValue(null, "channel") ?: ""
+                        start = parser.getAttributeValue(null, "start") ?: ""
+                        stop = parser.getAttributeValue(null, "stop") ?: ""
+                        title = ""
+                    }
+                    "title" -> inTitle = true
+                }
+                XmlPullParser.TEXT -> if (inTitle) title += parser.text
+                XmlPullParser.END_TAG -> when (parser.name) {
+                    "title" -> inTitle = false
+                    "programme" -> try {
+                        val begins = formatter.parse(start.take(14))?.time ?: Long.MAX_VALUE
+                        val ends = formatter.parse(stop.take(14))?.time ?: Long.MIN_VALUE
+                        if (begins <= now && ends > now) result[channel] = title.trim()
+                    } catch (_: Exception) { }
+                }
+            }
+            event = parser.next()
+        }
+        return result
+    }
+
+    private fun updateCategories() {
+        val groups = listOf("Все категории") + channels.map { it.group }.distinct().sorted()
+        category.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, groups)
+        category.setSelection(groups.indexOf(selectedGroup).coerceAtLeast(0))
+        category.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                selectedGroup = groups[position]
+                showChannels()
+            }
+        }
+    }
+
+    private fun showChannels() {
+        if (!::adapter.isInitialized) return
+        val query = if (::search.isInitialized) search.text.toString().trim() else ""
+        val filtered = channels.filter { channel ->
+            (!favoritesOnly || favorites.getBoolean(channel.url, false)) &&
+                (selectedGroup == "Все категории" || channel.group == selectedGroup) &&
+                (query.isBlank() || channel.name.contains(query, true) || channel.group.contains(query, true))
+        }
+        adapter.submit(filtered)
+    }
+
+    private fun play(channel: Channel) {
+        player.setMediaItem(MediaItem.fromUri(channel.url))
+        player.prepare()
+        player.play()
+        status.text = "Сейчас: ${channel.name}" + (channel.tvgId?.let { epgNow[it] }?.let { " · $it" } ?: "")
+    }
+
+    override fun onDestroy() {
+        player.release()
+        io.shutdown()
+        super.onDestroy()
+    }
+
+    private inner class ChannelAdapter(private val onClick: (Channel) -> Unit) : RecyclerView.Adapter<ChannelAdapter.Holder>() {
+        private val items = mutableListOf<Channel>()
+        fun submit(values: List<Channel>) {
+            items.clear()
+            items.addAll(values)
+            notifyDataSetChanged()
+        }
+        inner class Holder(val row: LinearLayout, val logo: ImageView, val label: TextView, val star: TextView) : RecyclerView.ViewHolder(row)
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+            val row = LinearLayout(parent.context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(10, 10, 10, 10)
+                isFocusable = true
+                isClickable = true
+            }
+            val logo = ImageView(parent.context).apply {
+                layoutParams = LinearLayout.LayoutParams(52, 52)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }
+            val label = TextView(parent.context).apply {
+                textSize = 15f
+                setTextColor(0xFFFFFFFF.toInt())
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val star = TextView(parent.context).apply {
+                textSize = 20f
+                setTextColor(0xFFFFD166.toInt())
+                setPadding(12, 4, 8, 4)
+                isFocusable = true
+            }
+            row.addView(logo)
+            row.addView(label)
+            row.addView(star)
+            return Holder(row, logo, label, star)
+        }
+        override fun onBindViewHolder(holder: Holder, position: Int) {
+            val channel = items[position]
+            val now = channel.tvgId?.let { epgNow[it] }
+            holder.label.text = "${channel.name}\n${channel.group}" + (now?.let { "\nСейчас: $it" } ?: "")
+            if (!channel.logo.isNullOrBlank()) Glide.with(holder.logo).load(channel.logo).into(holder.logo)
+            else holder.logo.setImageDrawable(null)
+            holder.star.text = if (favorites.getBoolean(channel.url, false)) "★" else "☆"
+            holder.row.setOnClickListener { onClick(channel) }
+            holder.star.setOnClickListener {
+                favorites.edit().putBoolean(channel.url, !favorites.getBoolean(channel.url, false)).apply()
+                notifyItemChanged(holder.bindingAdapterPosition)
+            }
+        }
+        override fun getItemCount() = items.size
+    }
+}
