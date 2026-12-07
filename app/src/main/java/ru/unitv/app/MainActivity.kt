@@ -283,7 +283,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(0xFF202020.toInt())
         }
         val events = TextView(this).apply {
-            text = if (keyEventLog.isEmpty()) "Пока событий нет. Нажмите кнопку громкости или переключения на руле." else keyEventLog.joinToString("\\n\\n")
+            text = if (keyEventLog.isEmpty()) "Пока событий нет. Нажмите кнопку громкости или переключения на руле." else keyEventLog.joinToString("\n\n")
             textSize = 13f
             setTextColor(0xFF202020.toInt())
             setPadding(0, 16, 0, 8)
