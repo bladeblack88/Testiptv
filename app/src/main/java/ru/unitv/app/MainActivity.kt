@@ -24,7 +24,7 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.Executors
 
-private const val CATALOG_URL = "https://unisgpt.ru/tv/playlists.json"
+private const val CATALOG_URL = "https://iptv-org.github.io/iptv/index.m3u"
 private const val FALLBACK_URL = "https://iptv-org.github.io/iptv/countries/ru.m3u"
 
 data class PlaylistSource(val title: String, val url: String)
@@ -175,15 +175,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadRadioCatalog() {
-        status.text = "Загрузка радиостанций Radio Record…"
+        status.text = "Загрузка бесплатного каталога радио…"
         io.execute {
             try {
-                val loaded = radioController.loadRadioRecordStations()
+                val loaded = radioController.loadStations()
                 runOnUiThread {
                     radioStations.clear()
                     radioStations.addAll(loaded)
                     showRadioStations()
-                    status.text = "Радио · Radio Record · ${loaded.size} станций"
+                    status.text = "Бесплатный каталог Radio Browser · ${loaded.size} станций"
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -217,15 +217,10 @@ class MainActivity : AppCompatActivity() {
         status.text = "Подключение к каталогу…"
         io.execute {
             try {
-                val json = get(CATALOG_URL)
-                val sources = parseCatalog(json)
-                val epgUrl = findEpgUrl(json)
-                if (sources.isEmpty()) error("В каталоге не найдены M3U-ссылки")
-                val loaded = mutableListOf<Channel>()
-                sources.forEach { source ->
-                    try { loaded += parseM3u(get(source.url)) } catch (_: Exception) { }
-                }
-                if (loaded.isEmpty()) error("Не удалось загрузить каналы из каталога")
+                val playlist = get(CATALOG_URL)
+                val loaded = parseM3u(playlist)
+                if (loaded.isEmpty()) error("В открытом каталоге не найдены каналы")
+                val epgUrl = extractTvgUrl(playlist)
                 val epg = epgUrl?.let { try { parseXmltv(get(it)) } catch (_: Exception) { emptyMap() } } ?: emptyMap()
                 runOnUiThread {
                     channels.clear()
@@ -234,7 +229,7 @@ class MainActivity : AppCompatActivity() {
                     epgNow.putAll(epg)
                     updateCategories()
                     showChannels()
-                    status.text = "Каталог UniTV · ${channels.size} каналов · EPG: ${if (epg.isEmpty()) "нет данных" else "загружена"}"
+                    status.text = "Публичный IPTV-каталог · ${channels.size} каналов · EPG: ${if (epg.isEmpty()) "не предоставлена плейлистом" else "загружена"}"
                 }
             } catch (e: Exception) {
                 try {
@@ -314,6 +309,13 @@ class MainActivity : AppCompatActivity() {
                 else -> null
             }
         } catch (_: Exception) { null }
+    }
+
+    private fun extractTvgUrl(playlist: String): String? {
+        val header = playlist.lineSequence().firstOrNull { it.trim().startsWith("#EXTM3U", true) } ?: return null
+        return Regex("""(?:x-tvg-url|url-tvg|tvg-url)=["']?([^ "'、]+)""", RegexOption.IGNORE_CASE)
+            .find(header)?.groupValues?.getOrNull(1)
+            ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
     }
 
     private fun parseM3u(text: String): List<Channel> {
