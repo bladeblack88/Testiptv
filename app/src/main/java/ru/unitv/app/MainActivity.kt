@@ -47,6 +47,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var search: EditText
     private lateinit var category: Spinner
     private val channels = mutableListOf<Channel>()
+    private val radioStations = mutableListOf<RadioStation>()
+    private lateinit var radioAdapter: RadioStationAdapter
+    private lateinit var radioController: RadioController
+    private var radioMode = false
     private val epgNow = mutableMapOf<String, String>()
     private var favoritesOnly = false
     private var selectedGroup = "Все категории"
@@ -57,6 +61,7 @@ class MainActivity : AppCompatActivity() {
         requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
         player = ExoPlayer.Builder(this).build()
+        radioController = RadioController(http)
         buildUi()
         loadCatalog()
     }
@@ -93,6 +98,28 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(14, 0, 0, 0)
         }
+        val tabs = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val tvTab = Button(this).apply {
+            text = "ТЕЛЕВИДЕНИЕ"
+            isAllCaps = false
+            setOnClickListener {
+                radioMode = false
+                showChannels()
+                status.text = "Телевидение · ${channels.size} каналов"
+            }
+        }
+        val radioTab = Button(this).apply {
+            text = "РАДИО"
+            isAllCaps = false
+            setOnClickListener {
+                radioMode = true
+                showRadioStations()
+                if (radioStations.isEmpty()) loadRadioCatalog()
+            }
+        }
+        tabs.addView(tvTab)
+        tabs.addView(radioTab)
+
         val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val all = Button(this).apply {
             text = "Все"
@@ -130,7 +157,9 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(0xFF111827.toInt())
         }
         adapter = ChannelAdapter { channel -> play(channel) }
+        radioAdapter = RadioStationAdapter { station -> playRadio(station) }
         list.adapter = adapter
+        right.addView(tabs)
         right.addView(actions)
         right.addView(search)
         right.addView(category)
@@ -140,7 +169,45 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
     }
 
+    private fun loadRadioCatalog() {
+        status.text = "Загрузка радиостанций Radio Record…"
+        io.execute {
+            try {
+                val loaded = radioController.loadRadioRecordStations()
+                runOnUiThread {
+                    radioStations.clear()
+                    radioStations.addAll(loaded)
+                    showRadioStations()
+                    status.text = "Радио · Radio Record · ${loaded.size} станций"
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    status.text = "Не удалось загрузить радио: ${e.message ?: "ошибка каталога"}"
+                }
+            }
+        }
+    }
+
+    private fun showRadioStations() {
+        if (!::radioAdapter.isInitialized) return
+        val query = if (::search.isInitialized) search.text.toString().trim() else ""
+        val filtered = radioStations.filter {
+            query.isBlank() || it.name.contains(query, true) || it.genre.contains(query, true)
+        }
+        list.adapter = radioAdapter
+        radioAdapter.submit(filtered)
+    }
+
+    private fun playRadio(station: RadioStation) {
+        player.setMediaItem(MediaItem.fromUri(station.streamUrl))
+        player.prepare()
+        player.play()
+        status.text = "Радио · ${station.name}"
+    }
+
     private fun loadCatalog() {
+        radioMode = false
+        list.adapter = adapter
         status.text = "Подключение к каталогу…"
         io.execute {
             try {
@@ -319,7 +386,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showChannels() {
-        if (!::adapter.isInitialized) return
+        if (!::adapter.isInitialized || radioMode) return
+        if (::list.isInitialized && list.adapter !== adapter) list.adapter = adapter
         val query = if (::search.isInitialized) search.text.toString().trim() else ""
         val filtered = channels.filter { channel ->
             (!favoritesOnly || favorites.getBoolean(channel.url, false)) &&
@@ -334,6 +402,54 @@ class MainActivity : AppCompatActivity() {
         player.prepare()
         player.play()
         status.text = "Сейчас: ${channel.name}" + (channel.tvgId?.let { epgNow[it] }?.let { " · $it" } ?: "")
+    }
+
+    private inner class RadioStationAdapter(private val onClick: (RadioStation) -> Unit) : RecyclerView.Adapter<RadioStationAdapter.Holder>() {
+        private val items = mutableListOf<RadioStation>()
+        fun submit(values: List<RadioStation>) {
+            items.clear()
+            items.addAll(values)
+            notifyDataSetChanged()
+        }
+        inner class Holder(val row: LinearLayout, val logo: ImageView, val label: TextView, val play: TextView) : RecyclerView.ViewHolder(row)
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+            val row = LinearLayout(parent.context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(12, 12, 12, 12)
+                isFocusable = true
+                isClickable = true
+            }
+            val logo = ImageView(parent.context).apply {
+                layoutParams = LinearLayout.LayoutParams(54, 54)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+            }
+            val label = TextView(parent.context).apply {
+                textSize = 15f
+                setTextColor(0xFFFFFFFF.toInt())
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                setPadding(12, 0, 8, 0)
+            }
+            val play = TextView(parent.context).apply {
+                text = "▶"
+                textSize = 20f
+                setTextColor(0xFF39B8FF.toInt())
+                setPadding(12, 8, 12, 8)
+            }
+            row.addView(logo)
+            row.addView(label)
+            row.addView(play)
+            return Holder(row, logo, label, play)
+        }
+        override fun onBindViewHolder(holder: Holder, position: Int) {
+            val station = items[position]
+            holder.label.text = "${station.name}\n${station.genre}"
+            if (!station.logoUrl.isNullOrBlank()) Glide.with(holder.logo).load(station.logoUrl).into(holder.logo)
+            else holder.logo.setImageDrawable(null)
+            holder.row.setOnClickListener { onClick(station) }
+            holder.play.setOnClickListener { onClick(station) }
+        }
+        override fun getItemCount() = items.size
     }
 
     override fun onDestroy() {
