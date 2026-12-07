@@ -172,9 +172,11 @@ class MainActivity : AppCompatActivity() {
         val voice = Button(this).apply { text = "ГОЛОС"; isAllCaps = false; setOnClickListener { startVoiceCommand() } }
         val fuel = Button(this).apply { text = "ТОПЛИВО"; isAllCaps = false; setOnClickListener { showFuelJournal() } }
         val navigation = Button(this).apply { text = "КАРТА"; isAllCaps = false; setOnClickListener { openNavigation() } }
+        val weather = Button(this).apply { text = "ПОГОДА"; isAllCaps = false; setOnClickListener { showWeatherPrompt() } }
         carTools.addView(voice, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         carTools.addView(fuel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         carTools.addView(navigation, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        carTools.addView(weather, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         right.addView(tabs)
         right.addView(actions)
         right.addView(search)
@@ -355,6 +357,76 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             .show()
+    }
+
+
+    private fun showWeatherPrompt() {
+        val city = EditText(this).apply {
+            hint = "Город, например Москва"
+            setText(favorites.getString("weather_city", "Москва"))
+            singleLine = true
+            setTextColor(0xFFFFFFFF.toInt())
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Погода")
+            .setMessage("Бесплатный прогноз Open-Meteo · без ключа и регистрации")
+            .setView(city)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Показать") { _, _ ->
+                val value = city.text.toString().trim()
+                if (value.isNotBlank()) {
+                    favorites.edit().putString("weather_city", value).apply()
+                    loadWeather(value)
+                }
+            }
+            .show()
+    }
+
+    private fun loadWeather(city: String) {
+        status.text = "Загрузка погоды · " + city
+        io.execute {
+            try {
+                val geoUrl = "https://geocoding-api.open-meteo.com/v1/search?name=" +
+                    android.net.Uri.encode(city) + "&count=1&language=ru&format=json"
+                val geo = JSONObject(get(geoUrl)).optJSONArray("results")
+                    ?.optJSONObject(0) ?: error("Город не найден")
+                val lat = geo.getDouble("latitude")
+                val lon = geo.getDouble("longitude")
+                val forecastUrl = "https://api.open-meteo.com/v1/forecast?latitude=" + lat +
+                    "&longitude=" + lon +
+                    "&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&timezone=auto"
+                val root = JSONObject(get(forecastUrl))
+                val current = root.getJSONObject("current")
+                val units = root.getJSONObject("current_units")
+                val code = current.optInt("weather_code", -1)
+                val description = when (code) {
+                    0 -> "Ясно"
+                    1, 2 -> "Преимущественно ясно"
+                    3 -> "Облачно"
+                    45, 48 -> "Туман"
+                    51, 53, 55 -> "Морось"
+                    61, 63, 65 -> "Дождь"
+                    71, 73, 75, 77 -> "Снег"
+                    80, 81, 82 -> "Ливень"
+                    85, 86 -> "Снегопад"
+                    95, 96, 99 -> "Гроза"
+                    else -> "Погодные условия"
+                }
+                val report = geo.optString("name", city) + ", " + geo.optString("country", "") + "\n\n" +
+                    description + "\n" +
+                    "Температура: " + current.optString("temperature_2m") + " " + units.optString("temperature_2m") + "\n" +
+                    "Ощущается: " + current.optString("apparent_temperature") + " " + units.optString("apparent_temperature") + "\n" +
+                    "Влажность: " + current.optString("relative_humidity_2m") + " " + units.optString("relative_humidity_2m") + "\n" +
+                    "Ветер: " + current.optString("wind_speed_10m") + " " + units.optString("wind_speed_10m") + "\n" +
+                    "Осадки: " + current.optString("precipitation") + " " + units.optString("precipitation")
+                runOnUiThread {
+                    status.text = "Погода · " + geo.optString("name", city) + " · " + current.optString("temperature_2m") + "°"
+                    AlertDialog.Builder(this).setTitle("Погода сейчас").setMessage(report).setPositiveButton("Закрыть", null).show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "Погода недоступна: " + (e.message ?: "ошибка сети") }
+            }
+        }
     }
 
     private fun showFuelJournal() {
