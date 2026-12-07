@@ -63,7 +63,9 @@ class RadioController(private val client: OkHttpClient) {
             val stream = item.optString("url_resolved").ifBlank { item.optString("url") }.trim()
             if (name.isBlank() || id.isBlank() ||
                 !(stream.startsWith("https://") || stream.startsWith("http://"))) continue
-            val stationLanguage = item.optString("language")\n            if (!stationLanguage.contains("russian", ignoreCase = true) && !stationLanguage.contains("рус", ignoreCase = true)) continue\n            val tags = item.optString("tags")
+            val stationLanguage = item.optString("language")
+            if (!stationLanguage.contains("russian", ignoreCase = true) && !stationLanguage.contains("рус", ignoreCase = true)) continue
+            val tags = item.optString("tags")
                 .split(",")
                 .map { it.trim() }
                 .filter { it.isNotBlank() }
