@@ -6,6 +6,7 @@ import android.speech.RecognizerIntent
 import android.app.AlertDialog
 import android.text.InputType
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
@@ -55,6 +56,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var category: Spinner
     private val channels = mutableListOf<Channel>()
     private val radioStations = mutableListOf<RadioStation>()
+    private var visibleChannels: List<Channel> = emptyList()
+    private var visibleRadioStations: List<RadioStation> = emptyList()
     private lateinit var radioAdapter: RadioStationAdapter
     private lateinit var radioController: RadioController
     private var radioMode = false
@@ -220,7 +223,57 @@ class MainActivity : AppCompatActivity() {
                 (query.isBlank() || it.name.contains(query, true) || it.genre.contains(query, true))
         }
         list.adapter = radioAdapter
+        visibleRadioStations = filtered
         radioAdapter.submit(filtered)
+    }
+
+    // Steering-wheel controls are handled only when Android forwards their key events to this app.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP -> {
+                    getSystemService(android.media.AudioManager::class.java)
+                        ?.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_RAISE, 0)
+                    return true
+                }
+                KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                    getSystemService(android.media.AudioManager::class.java)
+                        ?.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_LOWER, 0)
+                    return true
+                }
+                KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                    playNextItem(1)
+                    return true
+                }
+                KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                    playNextItem(-1)
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                    if (player.isPlaying) player.pause() else player.play()
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun playNextItem(direction: Int) {
+        if (radioMode) {
+            val items = visibleRadioStations
+            if (items.isEmpty()) return
+            val current = favorites.getString("last_url", null)
+            val index = items.indexOfFirst { it.streamUrl == current }
+            val next = if (index < 0) 0 else (index + direction + items.size) % items.size
+            playRadio(items[next])
+        } else {
+            val items = visibleChannels
+            if (items.isEmpty()) return
+            val current = favorites.getString("last_url", null)
+            val index = items.indexOfFirst { it.url == current }
+            val next = if (index < 0) 0 else (index + direction + items.size) % items.size
+            play(items[next])
+        }
     }
 
     private fun playRadio(station: RadioStation) {
@@ -596,6 +649,7 @@ class MainActivity : AppCompatActivity() {
                 (selectedGroup == "Все категории" || channel.group == selectedGroup) &&
                 (query.isBlank() || channel.name.contains(query, true) || channel.group.contains(query, true))
         }
+        visibleChannels = filtered
         adapter.submit(filtered)
     }
 
