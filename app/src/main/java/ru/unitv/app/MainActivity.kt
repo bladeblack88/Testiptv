@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.media3.session.MediaSession
@@ -224,7 +225,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun playRadio(station: RadioStation) {
         favorites.edit().putString("last_mode", "radio").putString("last_url", station.streamUrl).putString("last_name", station.name).apply()
-        player.setMediaItem(MediaItem.fromUri(station.streamUrl))
+        player.setMediaItem(MediaItem.Builder().setUri(station.streamUrl).setMediaMetadata(MediaMetadata.Builder().setTitle(station.name).setArtist("UniTV · Радио").build()).build())
         player.prepare()
         player.play()
         status.text = "Радио · ${station.name}"
@@ -600,7 +601,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun play(channel: Channel) {
         favorites.edit().putString("last_mode", "tv").putString("last_url", channel.url).putString("last_name", channel.name).apply()
-        player.setMediaItem(MediaItem.fromUri(channel.url))
+        player.setMediaItem(MediaItem.Builder().setUri(channel.url).setMediaMetadata(MediaMetadata.Builder().setTitle(channel.name).setArtist("UniTV · ТВ").build()).build())
         player.prepare()
         player.play()
         status.text = "Сейчас: ${channel.name}" + (channel.tvgId?.let { epgNow[it] }?.let { " · $it" } ?: "")
