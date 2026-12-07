@@ -1,6 +1,7 @@
 package ru.unitv.app
 
 import android.os.Bundle
+import android.content.Intent
 import android.app.AlertDialog
 import android.text.InputType
 import android.view.Gravity
@@ -158,7 +159,7 @@ class MainActivity : AppCompatActivity() {
         actions.addView(reload)
         search = EditText(this).apply {
             hint = "Поиск каналов"
-            singleLine = true
+            isSingleLine = true
             textSize = 14f
             setTextColor(0xFFFFFFFF.toInt())
             setHintTextColor(0xFF8794AA.toInt())
@@ -387,7 +388,7 @@ class MainActivity : AppCompatActivity() {
     private fun openNavigation() {
         val destination = EditText(this).apply {
             hint = "Введите адрес или место"
-            singleLine = true
+            isSingleLine = true
             setTextColor(0xFFFFFFFF.toInt())
         }
         AlertDialog.Builder(this)
@@ -415,7 +416,7 @@ class MainActivity : AppCompatActivity() {
         val city = EditText(this).apply {
             hint = "Город, например Москва"
             setText(favorites.getString("weather_city", "Москва"))
-            singleLine = true
+            isSingleLine = true
             setTextColor(0xFFFFFFFF.toInt())
         }
         AlertDialog.Builder(this)
@@ -509,7 +510,7 @@ class MainActivity : AppCompatActivity() {
             val input = EditText(this).apply {
                 hint = label
                 inputType = type
-                singleLine = true
+                isSingleLine = true
                 setTextColor(0xFFFFFFFF.toInt())
             }
             form.addView(input)
