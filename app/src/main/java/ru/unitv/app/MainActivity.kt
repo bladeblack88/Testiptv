@@ -260,6 +260,149 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+
+    private fun startVoiceCommand() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Скажите команду")
+        }
+        try {
+            startActivityForResult(intent, 700)
+        } catch (_: Exception) {
+            Toast.makeText(this, "Голосовой ввод недоступен", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Compatibility with the current minimum Android SDK")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 700 || resultCode != RESULT_OK) return
+        val phrase = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+        if (phrase.isBlank()) return
+        val command = phrase.lowercase(Locale("ru", "RU"))
+        when {
+            command.contains("радио") -> {
+                radioMode = true
+                category.visibility = View.GONE
+                search.hint = "Поиск радиостанций"
+                showRadioStations()
+                if (radioStations.isEmpty()) loadRadioCatalog()
+            }
+            command.contains("телев") || command.contains("канал") -> {
+                radioMode = false
+                category.visibility = View.VISIBLE
+                search.hint = "Поиск каналов"
+                showChannels()
+            }
+            command.contains("стоп") || command.contains("пауза") -> player.pause()
+            command.contains("продолж") || command.contains("играй") -> player.play()
+            command.contains("избран") -> {
+                if (radioMode) {
+                    radioFavoritesOnly = true
+                    showRadioStations()
+                } else {
+                    favoritesOnly = true
+                    showChannels()
+                }
+            }
+            else -> {
+                search.setText(phrase)
+                status.text = "Голосовой поиск: " + phrase
+            }
+        }
+    }
+
+    private fun openNavigation() {
+        val destination = EditText(this).apply {
+            hint = "Введите адрес или место"
+            singleLine = true
+            setTextColor(0xFFFFFFFF.toInt())
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Навигация")
+            .setMessage("Маршрут откроется в установленном навигационном приложении")
+            .setView(destination)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Построить") { _, _ ->
+                val query = destination.text.toString().trim()
+                if (query.isNotBlank()) {
+                    val uri = android.net.Uri.parse("geo:0,0?q=" + android.net.Uri.encode(query))
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    } catch (_: Exception) {
+                        val web = "https://yandex.ru/maps/?text=" + android.net.Uri.encode(query)
+                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(web)))
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun showFuelJournal() {
+        val entries = try { JSONArray(favorites.getString("fuel_entries", "[]")) } catch (_: Exception) { JSONArray() }
+        val text = StringBuilder()
+        text.append("Записей: ").append(entries.length()).append("\n\n")
+        for (i in entries.length() - 1 downTo 0) {
+            val item = entries.optJSONObject(i) ?: continue
+            text.append(item.optString("date")).append("\n")
+            text.append(item.optString("liters")).append(" л · ")
+            text.append(item.optString("price")).append(" ₽/л\n")
+            text.append("Пробег: ").append(item.optString("odometer")).append(" км\n\n")
+        }
+        if (entries.length() == 0) text.append("Пока нет записей о заправках.")
+        AlertDialog.Builder(this)
+            .setTitle("Журнал топлива")
+            .setMessage(text.toString())
+            .setPositiveButton("Добавить заправку") { _, _ -> showAddFuelEntry() }
+            .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    private fun showAddFuelEntry() {
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 12, 32, 4)
+        }
+        fun field(label: String, type: Int): EditText {
+            val input = EditText(this).apply {
+                hint = label
+                inputType = type
+                singleLine = true
+                setTextColor(0xFFFFFFFF.toInt())
+            }
+            form.addView(input)
+            return input
+        }
+        val liters = field("Литры", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        val price = field("Цена за литр, ₽", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        val odometer = field("Пробег, км", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        AlertDialog.Builder(this)
+            .setTitle("Новая заправка")
+            .setView(form)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Сохранить") { _, _ ->
+                val l = liters.text.toString().replace(',', '.').toDoubleOrNull()
+                val p = price.text.toString().replace(',', '.').toDoubleOrNull()
+                val o = odometer.text.toString().replace(',', '.').toDoubleOrNull()
+                if (l == null || p == null || o == null || l <= 0 || p <= 0 || o < 0) {
+                    Toast.makeText(this, "Проверьте значения", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                val data = try { JSONArray(favorites.getString("fuel_entries", "[]")) } catch (_: Exception) { JSONArray() }
+                data.put(JSONObject().apply {
+                    put("date", SimpleDateFormat("dd.MM.yyyy HH:mm", Locale("ru", "RU")).format(java.util.Date()))
+                    put("liters", l)
+                    put("price", p)
+                    put("odometer", o)
+                })
+                favorites.edit().putString("fuel_entries", data.toString()).apply()
+                Toast.makeText(this, "Заправка сохранена", Toast.LENGTH_SHORT).show()
+                showFuelJournal()
+            }
+            .show()
+    }
+
     private fun get(url: String): String {
         val request = Request.Builder().url(url).header("User-Agent", "UniTV/1.0 Android").build()
         http.newCall(request).execute().use { response ->
