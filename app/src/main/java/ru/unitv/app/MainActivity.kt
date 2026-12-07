@@ -14,8 +14,6 @@ import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONArray
-import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import android.util.Xml
 import java.io.StringReader
@@ -256,64 +254,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun parseCatalog(json: String): List<PlaylistSource> {
-        val result = linkedMapOf<String, PlaylistSource>()
-        fun walk(value: Any?, label: String = "IPTV") {
-            when (value) {
-                is JSONObject -> {
-                    val title = value.optString("name", value.optString("title", value.optString("label", label)))
-                    listOf("url", "src", "playlist", "m3u", "link", "file").forEach { key ->
-                        val url = value.optString(key, "")
-                        if (url.startsWith("http") && (url.contains(".m3u", true) || url.contains("playlist", true))) {
-                            result[url] = PlaylistSource(title, url)
-                        }
-                    }
-                    val keys = value.keys()
-                    while (keys.hasNext()) {
-                        val child = value.opt(keys.next())
-                        if (child is JSONObject || child is JSONArray) walk(child, title)
-                    }
-                }
-                is JSONArray -> for (i in 0 until value.length()) walk(value.opt(i), label)
-                is String -> if (value.startsWith("http") && (value.contains(".m3u", true) || value.contains("playlist", true))) {
-                    result[value] = PlaylistSource(label, value)
-                }
-            }
-        }
-        val root = json.trim()
-        if (root.startsWith("{")) walk(JSONObject(root))
-        else if (root.startsWith("[")) walk(JSONArray(root))
-        return result.values.toList()
-    }
-
-    private fun findEpgUrl(json: String): String? {
-        fun walk(value: Any?): String? {
-            when (value) {
-                is JSONObject -> {
-                    val keys = value.keys()
-                    while (keys.hasNext()) {
-                        val key = keys.next()
-                        val child = value.opt(key)
-                        if ((key.contains("epg", true) || key.contains("xmltv", true)) && child is String && child.startsWith("http")) return child
-                        walk(child)?.let { return it }
-                    }
-                }
-                is JSONArray -> for (i in 0 until value.length()) walk(value.opt(i))?.let { return it }
-            }
-            return null
-        }
-        return try {
-            when {
-                json.trim().startsWith("{") -> walk(JSONObject(json))
-                json.trim().startsWith("[") -> walk(JSONArray(json))
-                else -> null
-            }
-        } catch (_: Exception) { null }
-    }
-
     private fun extractTvgUrl(playlist: String): String? {
         val header = playlist.lineSequence().firstOrNull { it.trim().startsWith("#EXTM3U", true) } ?: return null
-        return Regex("""(?:x-tvg-url|url-tvg|tvg-url)=["']?([^ "'、]+)""", RegexOption.IGNORE_CASE)
+        return Regex("""(?:x-tvg-url|url-tvg|tvg-url)=["']?([^ "']+)""", RegexOption.IGNORE_CASE)
             .find(header)?.groupValues?.getOrNull(1)
             ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
     }
