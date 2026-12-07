@@ -22,7 +22,7 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.Executors
 
-private const val CATALOG_URL = "https://iptv-org.github.io/iptv/index.m3u"
+private const val CATALOG_URL = "https://iptv-org.github.io/iptv/countries/ru.m3u"
 private const val FALLBACK_URL = "https://iptv-org.github.io/iptv/countries/ru.m3u"
 
 data class PlaylistSource(val title: String, val url: String)
