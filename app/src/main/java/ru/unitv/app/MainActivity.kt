@@ -168,9 +168,17 @@ class MainActivity : AppCompatActivity() {
         adapter = ChannelAdapter { channel -> play(channel) }
         radioAdapter = RadioStationAdapter { station -> playRadio(station) }
         list.adapter = adapter
+        val carTools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val voice = Button(this).apply { text = "ГОЛОС"; isAllCaps = false; setOnClickListener { startVoiceCommand() } }
+        val fuel = Button(this).apply { text = "ТОПЛИВО"; isAllCaps = false; setOnClickListener { showFuelJournal() } }
+        val navigation = Button(this).apply { text = "КАРТА"; isAllCaps = false; setOnClickListener { openNavigation() } }
+        carTools.addView(voice, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        carTools.addView(fuel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        carTools.addView(navigation, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         right.addView(tabs)
         right.addView(actions)
         right.addView(search)
+        right.addView(carTools)
         right.addView(category)
         right.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.65f))
