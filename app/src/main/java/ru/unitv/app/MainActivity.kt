@@ -147,7 +147,7 @@ class MainActivity : AppCompatActivity() {
             setHintTextColor(0xFF8794AA.toInt())
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = showChannels()
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { if (radioMode) showRadioStations() else showChannels() }
                 override fun afterTextChanged(s: android.text.Editable?) = Unit
             })
         }
