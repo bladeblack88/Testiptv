@@ -196,6 +196,7 @@ class MainActivity : AppCompatActivity() {
                     radioStations.addAll(loaded)
                     showRadioStations()
                     status.text = "Бесплатный каталог Radio Browser · ${loaded.size} станций"
+                    restoreLastPlayback()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -217,6 +218,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun playRadio(station: RadioStation) {
+        favorites.edit().putString("last_mode", "radio").putString("last_url", station.streamUrl).putString("last_name", station.name).apply()
         player.setMediaItem(MediaItem.fromUri(station.streamUrl))
         player.prepare()
         player.play()
@@ -242,6 +244,7 @@ class MainActivity : AppCompatActivity() {
                     updateCategories()
                     showChannels()
                     status.text = "Публичный IPTV-каталог · ${channels.size} каналов · EPG: ${if (epg.isEmpty()) "не предоставлена плейлистом" else "загружена"}"
+                    restoreLastPlayback()
                 }
             } catch (e: Exception) {
                 try {
@@ -252,6 +255,7 @@ class MainActivity : AppCompatActivity() {
                         updateCategories()
                         showChannels()
                         status.text = "Резервный каталог · ${channels.size} каналов"
+                        restoreLastPlayback()
                     }
                 } catch (_: Exception) {
                     runOnUiThread { status.text = "Ошибка каталога: ${e.message ?: "нет соединения"}" }
@@ -260,6 +264,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+
+    private fun restoreLastPlayback() {
+        val url = favorites.getString("last_url", null) ?: return
+        val mode = favorites.getString("last_mode", "tv")
+        if (mode == "radio") {
+            val station = radioStations.firstOrNull { it.streamUrl == url } ?: return
+            playRadio(station)
+            status.text = "Продолжено радио · " + station.name
+        } else {
+            val channel = channels.firstOrNull { it.url == url } ?: return
+            play(channel)
+            status.text = "Продолжено · " + channel.name
+        }
+    }
 
     private fun startVoiceCommand() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -506,6 +524,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun play(channel: Channel) {
+        favorites.edit().putString("last_mode", "tv").putString("last_url", channel.url).putString("last_name", channel.name).apply()
         player.setMediaItem(MediaItem.fromUri(channel.url))
         player.prepare()
         player.play()
