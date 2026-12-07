@@ -51,6 +51,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var radioAdapter: RadioStationAdapter
     private lateinit var radioController: RadioController
     private var radioMode = false
+    private var radioFavoritesOnly = false
     private val epgNow = mutableMapOf<String, String>()
     private var favoritesOnly = false
     private var selectedGroup = "Все категории"
@@ -104,6 +105,8 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             setOnClickListener {
                 radioMode = false
+                category.visibility = View.VISIBLE
+                search.hint = "Поиск каналов"
                 showChannels()
                 status.text = "Телевидение · ${channels.size} каналов"
             }
@@ -113,6 +116,8 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             setOnClickListener {
                 radioMode = true
+                category.visibility = View.GONE
+                search.hint = "Поиск радиостанций"
                 showRadioStations()
                 if (radioStations.isEmpty()) loadRadioCatalog()
             }
@@ -124,17 +129,17 @@ class MainActivity : AppCompatActivity() {
         val all = Button(this).apply {
             text = "Все"
             isAllCaps = false
-            setOnClickListener { favoritesOnly = false; showChannels() }
+            setOnClickListener { if (radioMode) { radioFavoritesOnly = false; showRadioStations() } else { favoritesOnly = false; showChannels() } }
         }
         val fav = Button(this).apply {
             text = "★ Избранное"
             isAllCaps = false
-            setOnClickListener { favoritesOnly = true; showChannels() }
+            setOnClickListener { if (radioMode) { radioFavoritesOnly = true; showRadioStations() } else { favoritesOnly = true; showChannels() } }
         }
         val reload = Button(this).apply {
             text = "↻"
             isAllCaps = false
-            setOnClickListener { loadCatalog() }
+            setOnClickListener { if (radioMode) loadRadioCatalog() else loadCatalog() }
         }
         actions.addView(all)
         actions.addView(fav)
@@ -192,7 +197,8 @@ class MainActivity : AppCompatActivity() {
         if (!::radioAdapter.isInitialized) return
         val query = if (::search.isInitialized) search.text.toString().trim() else ""
         val filtered = radioStations.filter {
-            query.isBlank() || it.name.contains(query, true) || it.genre.contains(query, true)
+            (!radioFavoritesOnly || favorites.getBoolean("radio:" + it.id, false)) &&
+                (query.isBlank() || it.name.contains(query, true) || it.genre.contains(query, true))
         }
         list.adapter = radioAdapter
         radioAdapter.submit(filtered)
@@ -411,7 +417,7 @@ class MainActivity : AppCompatActivity() {
             items.addAll(values)
             notifyDataSetChanged()
         }
-        inner class Holder(val row: LinearLayout, val logo: ImageView, val label: TextView, val play: TextView) : RecyclerView.ViewHolder(row)
+        inner class Holder(val row: LinearLayout, val logo: ImageView, val label: TextView, val star: TextView, val play: TextView) : RecyclerView.ViewHolder(row)
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
             val row = LinearLayout(parent.context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -430,6 +436,12 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 setPadding(12, 0, 8, 0)
             }
+            val star = TextView(parent.context).apply {
+                textSize = 20f
+                setTextColor(0xFFFFD166.toInt())
+                setPadding(8, 8, 8, 8)
+                isFocusable = true
+            }
             val play = TextView(parent.context).apply {
                 text = "▶"
                 textSize = 20f
@@ -438,14 +450,21 @@ class MainActivity : AppCompatActivity() {
             }
             row.addView(logo)
             row.addView(label)
+            row.addView(star)
             row.addView(play)
-            return Holder(row, logo, label, play)
+            return Holder(row, logo, label, star, play)
         }
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val station = items[position]
             holder.label.text = "${station.name}\n${station.genre}"
             if (!station.logoUrl.isNullOrBlank()) Glide.with(holder.logo).load(station.logoUrl).into(holder.logo)
             else holder.logo.setImageDrawable(null)
+            holder.star.text = if (favorites.getBoolean("radio:" + station.id, false)) "★" else "☆"
+            holder.star.setOnClickListener {
+                val key = "radio:" + station.id
+                favorites.edit().putBoolean(key, !favorites.getBoolean(key, false)).apply()
+                notifyItemChanged(holder.bindingAdapterPosition)
+            }
             holder.row.setOnClickListener { onClick(station) }
             holder.play.setOnClickListener { onClick(station) }
         }
