@@ -1,44 +1,35 @@
 # UniTV
 
-Free-source Android IPTV and internet radio player for the Changan UNI-S head unit. The app is restricted to Russian-language TV and radio sources.
+Android companion player for the Changan UNI-S head unit. Russian-language UI and Russian TV/radio catalogue filters; public, free services only.
 
-## Principles
-- Use public, keyless catalogues and publicly reachable streams only.
-- No paid IPTV subscriptions, Xtream credentials, account tokens, UnisGPT private APIs, Radio Record app API, or Yandex Music authorization.
-- Public listing does not automatically mean every broadcaster stream is licensed for every territory. Users are responsible for observing broadcaster terms and local law.
+## Implemented
+- Russian IPTV playlist from IPTV-org, M3U parsing, channel groups, search, logos, favourites and XMLTV EPG when a playlist supplies its EPG URL.
+- Russian-language Radio Browser catalogue, station search, logos, favourites and playback.
+- Media3 playback with Android MediaSession metadata, intended to expose play/pause and track title to system/car media controls.
+- Restore the last selected TV channel or radio station when the catalogue is available.
+- Russian speech recognition commands for switching TV/radio, filtering favourites, searching, pausing and resuming. Speech recognition depends on a compatible Android recognition service installed on the head unit.
+- Fuel journal: local entries for date, litres, price per litre and odometer, stored on the device.
+- Navigation shortcut: sends a destination to an installed geo/navigation app, with Yandex Maps web fallback.
+- Current weather by city through Open-Meteo geocoding and forecast APIs; no API key or subscription.
 
-## TV sources
-- Only TV playlist: `https://iptv-org.github.io/iptv/countries/ru.m3u`
-- The international playlist is not used.
+## Free sources
+- TV: `https://iptv-org.github.io/iptv/countries/ru.m3u`
+- Radio: Radio Browser API with Russian-language filtering.
+- Weather: Open-Meteo API.
+- Navigation: opens the user's installed navigation app; route quality and available apps are external to UniTV.
 
-The iptv-org project describes its collection as publicly available IPTV channels. Its playlist/database code is released under the Unlicense. The copyright and availability conditions of each underlying broadcaster stream remain separate.
+## Important limits / next parity work
+The supplied UnisGPT v489 APK contains more vehicle-specific features than can be reproduced by a normal Android application alone. Its code references climate controls, vehicle/CAN sensor dashboards, steering diagnostics, engine temperature, winter mode, DVR functions, driver diary/reminders, local music, podcasts, Yandex Music and a voice assistant. These are not all implemented yet.
 
-## Radio source
-- Radio Browser public API filtered by `language=Russian`: `https://de1.api.radio-browser.info/json/stations/search?language=Russian`
-- App-side language validation also excludes stations not marked Russian.
-- Fallback API mirrors: `https://de2.api.radio-browser.info`, `https://nl1.api.radio-browser.info`
-
-Radio Browser documents its API as free and open source and permits use in free and non-free software. It does not require an API key. Individual station streams are hosted by station operators and can change or become unavailable.
-
-## EPG
-UniTV reads an XMLTV URL from the M3U header when the playlist provides `x-tvg-url`, `url-tvg`, or `tvg-url`. The iptv-org EPG repository provides tools and source definitions for generating guides; it does not promise one universal hosted XMLTV feed. EPG is therefore shown only when the selected playlist includes a working guide URL.
-
-## Features
-- Landscape-first Android UI for automotive screens
-- Media3 ExoPlayer
-- M3U/M3U8 parsing with `tvg-id`, `tvg-logo`, and `group-title`
-- Channel categories, search, favourites and channel logos
-- XMLTV current-programme parsing when an EPG URL is present
-- Russian-language Radio Browser station directory, search, logos, playback and favourites
+- Climate, CAN/vehicle sensors, steering wheel vehicle commands and DVR require the matching Changan/OEM services, hardware interfaces and permissions. UniTV will not fake vehicle readings or send undocumented car-control commands.
+- Yandex Music and personalized Yandex Radio can require an authorized user account. They are not enabled in the free-only build; no private token is copied from UnisGPT.
+- Voice recognition relies on the system recognizer; it is not the same as the original cloud/real-time assistant.
+- EPG appears only if a working XMLTV URL is provided by the selected playlist.
+- Public IPTV listings do not guarantee that each broadcaster stream is licensed or continuously available in every country.
 
 ## Build
-Open this project in Android Studio with Android SDK Platform 35 installed, then run the `app` configuration or use **Build > Build APK(s)**.
+Open in Android Studio with Android SDK Platform 35 and JDK 17, or let GitHub Actions build the debug APK.
 
-GitHub Actions workflow: `.github/workflows/android.yml`.
+Workflow: `.github/workflows/android.yml`.
 
-No APK has been verified as built yet. Test on the target Changan head unit before relying on it in a vehicle.
-
-## Project structure
-- `app/src/main/java/ru/unitv/app/MainActivity.kt` — TV/radio UI, public playlist loading, M3U/XMLTV parsing and playback
-- `app/src/main/java/ru/unitv/app/RadioController.kt` — Radio Browser directory integration
-- `app/src/main/AndroidManifest.xml` — minimal network permissions and landscape launcher
+A successful build and on-device test are still required before installation in the vehicle.
