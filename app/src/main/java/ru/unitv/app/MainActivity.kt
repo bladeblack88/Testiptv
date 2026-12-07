@@ -13,6 +13,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import androidx.media3.session.MediaSession
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
@@ -45,6 +46,7 @@ class MainActivity : AppCompatActivity() {
     private val io = Executors.newSingleThreadExecutor()
     private lateinit var playerView: PlayerView
     private lateinit var player: ExoPlayer
+    private var mediaSession: MediaSession? = null
     private lateinit var list: RecyclerView
     private lateinit var status: TextView
     private lateinit var adapter: ChannelAdapter
@@ -66,6 +68,7 @@ class MainActivity : AppCompatActivity() {
         requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
         player = ExoPlayer.Builder(this).build()
+        mediaSession = MediaSession.Builder(this, player).build()
         radioController = RadioController(http)
         buildUi()
         loadCatalog()
@@ -665,6 +668,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        mediaSession?.release()
+        mediaSession = null
         player.release()
         io.shutdown()
         super.onDestroy()
