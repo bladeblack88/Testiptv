@@ -24,3 +24,16 @@ No APK is committed yet. Build and test on the target Changan head unit before r
 ## Project structure
 - `app/src/main/java/ru/unitv/app/MainActivity.kt` — app UI, catalogue/M3U/XMLTV parsing and playback
 - `app/src/main/AndroidManifest.xml` — minimal network permissions and landscape launcher
+
+
+## Radio
+The supplied UnisGPT v489 APK contains separate radio components:
+- `RadioController`, `MainActivityRadioKt`, `MainActivityRadioUiKt`
+- `RadioRecordClient` with endpoints `https://app-api.radiorecord.ru/api/stations/` and `https://app-api.radiorecord.ru/api/station/history/?id=`
+- Yandex Music radio endpoints including `https://api.music.yandex.net/rotor/stations/list` and `https://radio.api.music.yandex.ru/radio/v1/stations`
+
+UniTV currently integrates the Radio Record station catalogue and playback in a separate RADIO tab, including search and local favourites. The station parser accepts common stream and artwork fields because the API response schema may evolve.
+
+Yandex Music radio is account-dependent. Its catalogue endpoints are identified in the APK, but playback of personalized Yandex radio requires an authorized account/session; UniTV does not extract or reuse private tokens from UnisGPT. Yandex integration is therefore not enabled yet.
+
+The app recreates the source app's broad TV/radio workflow and dark automotive layout; it does not copy proprietary UnisGPT source code or bundled artwork pixel-for-pixel.
