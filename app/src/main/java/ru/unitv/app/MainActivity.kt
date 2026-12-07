@@ -1,8 +1,6 @@
 package ru.unitv.app
 
 import android.os.Bundle
-import android.content.Intent
-import android.speech.RecognizerIntent
 import android.app.AlertDialog
 import android.text.InputType
 import android.view.Gravity
@@ -66,6 +64,9 @@ class MainActivity : AppCompatActivity() {
     private var favoritesOnly = false
     private var selectedGroup = "Все категории"
     private val favorites by lazy { getSharedPreferences("unitv", MODE_PRIVATE) }
+    private var keyDiagnosticsDialog: AlertDialog? = null
+    private var keyDiagnosticsText: TextView? = null
+    private val keyEventLog = ArrayDeque<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -176,11 +177,11 @@ class MainActivity : AppCompatActivity() {
         radioAdapter = RadioStationAdapter { station -> playRadio(station) }
         list.adapter = adapter
         val carTools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val voice = Button(this).apply { text = "ГОЛОС"; isAllCaps = false; setOnClickListener { startVoiceCommand() } }
+        val steering = Button(this).apply { text = "КНОПКИ РУЛЯ"; isAllCaps = false; setOnClickListener { showKeyDiagnostics() } }
         val fuel = Button(this).apply { text = "ТОПЛИВО"; isAllCaps = false; setOnClickListener { showFuelJournal() } }
         val navigation = Button(this).apply { text = "КАРТА"; isAllCaps = false; setOnClickListener { openNavigation() } }
         val weather = Button(this).apply { text = "ПОГОДА"; isAllCaps = false; setOnClickListener { showWeatherPrompt() } }
-        carTools.addView(voice, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        carTools.addView(steering, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         carTools.addView(fuel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         carTools.addView(navigation, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         carTools.addView(weather, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -227,8 +228,9 @@ class MainActivity : AppCompatActivity() {
         radioAdapter.submit(filtered)
     }
 
-    // Steering-wheel controls are handled only when Android forwards their key events to this app.
+    // Steering-wheel controls work only if Android forwards their key events to this app.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        recordKeyEvent(event)
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_VOLUME_UP -> {
@@ -256,6 +258,50 @@ class MainActivity : AppCompatActivity() {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun recordKeyEvent(event: KeyEvent) {
+        if (event.action != KeyEvent.ACTION_DOWN && event.action != KeyEvent.ACTION_UP) return
+        val actionName = if (event.action == KeyEvent.ACTION_DOWN) "DOWN" else "UP"
+        val name = KeyEvent.keyCodeToString(event.keyCode)
+        val line = "$actionName · $name · keyCode=${event.keyCode} · scanCode=${event.scanCode} · deviceId=${event.deviceId} · source=${event.source} · repeat=${event.repeatCount}"
+        keyEventLog.addFirst(line)
+        while (keyEventLog.size > 20) keyEventLog.removeLast()
+        runOnUiThread {
+            keyDiagnosticsText?.text = keyEventLog.joinToString("\n\n")
+        }
+    }
+
+    private fun showKeyDiagnostics() {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 16, 24, 8)
+        }
+        val explanation = TextView(this).apply {
+            text = "Нажимайте кнопки на руле. Здесь появятся события, которые Android передал приложению. Если список не меняется, сигнал может перехватываться системой автомобиля."
+            textSize = 14f
+            setTextColor(0xFF202020.toInt())
+        }
+        val events = TextView(this).apply {
+            text = if (keyEventLog.isEmpty()) "Пока событий нет. Нажмите кнопку громкости или переключения на руле." else keyEventLog.joinToString("\\n\\n")
+            textSize = 13f
+            setTextColor(0xFF202020.toInt())
+            setPadding(0, 16, 0, 8)
+        }
+        keyDiagnosticsText = events
+        val scroll = ScrollView(this).apply { addView(events) }
+        content.addView(explanation)
+        content.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 360))
+        keyDiagnosticsDialog = AlertDialog.Builder(this)
+            .setTitle("Диагностика кнопок руля")
+            .setView(content)
+            .setPositiveButton("Закрыть", null)
+            .create()
+        keyDiagnosticsDialog?.setOnDismissListener {
+            keyDiagnosticsDialog = null
+            keyDiagnosticsText = null
+        }
+        keyDiagnosticsDialog?.show()
     }
 
     private fun playNextItem(direction: Int) {
@@ -335,58 +381,6 @@ class MainActivity : AppCompatActivity() {
             val channel = channels.firstOrNull { it.url == url } ?: return
             play(channel)
             status.text = "Продолжено · " + channel.name
-        }
-    }
-
-    private fun startVoiceCommand() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Скажите команду")
-        }
-        try {
-            startActivityForResult(intent, 700)
-        } catch (_: Exception) {
-            Toast.makeText(this, "Голосовой ввод недоступен", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    @Deprecated("Compatibility with the current minimum Android SDK")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != 700 || resultCode != RESULT_OK) return
-        val phrase = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
-        if (phrase.isBlank()) return
-        val command = phrase.lowercase(Locale("ru", "RU"))
-        when {
-            command.contains("радио") -> {
-                radioMode = true
-                category.visibility = View.GONE
-                search.hint = "Поиск радиостанций"
-                showRadioStations()
-                if (radioStations.isEmpty()) loadRadioCatalog()
-            }
-            command.contains("телев") || command.contains("канал") -> {
-                radioMode = false
-                category.visibility = View.VISIBLE
-                search.hint = "Поиск каналов"
-                showChannels()
-            }
-            command.contains("стоп") || command.contains("пауза") -> player.pause()
-            command.contains("продолж") || command.contains("играй") -> player.play()
-            command.contains("избран") -> {
-                if (radioMode) {
-                    radioFavoritesOnly = true
-                    showRadioStations()
-                } else {
-                    favoritesOnly = true
-                    showChannels()
-                }
-            }
-            else -> {
-                search.setText(phrase)
-                status.text = "Голосовой поиск: " + phrase
-            }
         }
     }
 
